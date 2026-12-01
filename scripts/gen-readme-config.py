@@ -28,6 +28,26 @@ def esc_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
+
+def load_en_pack(ext_dir: Path) -> dict[str, str]:
+    path = ext_dir / "ui" / "i18n" / "en.json"
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items()}
+
+
+def tr(key: object, pack: dict[str, str], fallback: str | None = None) -> str:
+    k = str(key or "").strip()
+    if not k:
+        return fallback or ""
+    if k in pack:
+        return pack[k]
+    return fallback if fallback is not None else k
+
+
 def field_type(field: dict) -> str:
     kind = str(field.get("kind") or "text")
     step = field.get("step")
@@ -36,12 +56,13 @@ def field_type(field: dict) -> str:
     return kind
 
 
-def field_notes(field: dict) -> str:
+def field_notes(field: dict, pack: dict[str, str] | None = None) -> str:
+    pack = pack or {}
     parts: list[str] = []
-    help_text = (field.get("help") or "").strip()
+    help_text = tr(field.get("help"), pack).strip()
     if help_text:
         parts.append(help_text)
-    ph = (field.get("placeholder") or "").strip()
+    ph = tr(field.get("placeholder"), pack).strip()
     if ph:
         parts.append(f"Placeholder: `{ph}`")
     if field.get("advanced"):
@@ -49,10 +70,11 @@ def field_notes(field: dict) -> str:
     return " ".join(parts) if parts else "—"
 
 
-def render_form(form: dict) -> str:
-    title = form.get("title") or form.get("id") or "Settings"
+def render_form(form: dict, pack: dict[str, str] | None = None) -> str:
+    pack = pack or {}
+    title = tr(form.get("title"), pack, fallback=str(form.get("id") or "Settings"))
     lines = [f"#### {title}", ""]
-    desc = (form.get("description") or "").strip()
+    desc = tr(form.get("description"), pack).strip()
     if desc:
         lines.append(desc)
         lines.append("")
@@ -68,18 +90,19 @@ def render_form(form: dict) -> str:
     lines.append("| Parameter | Type | Required | Notes |")
     lines.append("| --- | --- | --- | --- |")
     for field in fields:
-        label = field.get("label") or field.get("name") or "?"
+        label = tr(field.get("label"), pack, fallback=str(field.get("name") or "?"))
         name = field.get("name") or ""
         param = f"{esc_cell(label)} (`{name}`)" if name else esc_cell(label)
         req = "yes" if field.get("required") else "no"
         lines.append(
-            f"| {param} | {esc_cell(field_type(field))} | {req} | {esc_cell(field_notes(field))} |"
+            f"| {param} | {esc_cell(field_type(field))} | {req} | {esc_cell(field_notes(field, pack))} |"
         )
     lines.append("")
     return "\n".join(lines)
 
 
-def render_actions(actions: list) -> str:
+def render_actions(actions: list, pack: dict[str, str] | None = None) -> str:
+    pack = pack or {}
     if not actions:
         return ""
     lines = [
@@ -89,7 +112,7 @@ def render_actions(actions: list) -> str:
         "| --- | --- |",
     ]
     for action in actions:
-        label = action.get("label") or action.get("id") or "?"
+        label = tr(action.get("label"), pack, fallback=str(action.get("id") or "?"))
         notes: list[str] = []
         if action.get("primary"):
             notes.append("Primary")
@@ -113,7 +136,8 @@ def load_extra(extension_id: str) -> str:
     return text + "\n\n" if text else ""
 
 
-def build_section(ui: dict) -> str:
+def build_section(ui: dict, pack: dict[str, str] | None = None) -> str:
+    pack = pack or {}
     ext_id = ui.get("extensionId") or "unknown"
     parts = [
         START,
@@ -130,12 +154,12 @@ def build_section(ui: dict) -> str:
         parts.append("### Parameters")
         parts.append("")
         for form in forms:
-            parts.append(render_form(form).rstrip())
+            parts.append(render_form(form, pack).rstrip())
             parts.append("")
     else:
         parts.append("_This package has no declarative settings forms._")
         parts.append("")
-    actions_block = render_actions(ui.get("actions") or [])
+    actions_block = render_actions(ui.get("actions") or [], pack)
     if actions_block:
         parts.append(actions_block.rstrip())
         parts.append("")
@@ -238,7 +262,8 @@ def process_ext_dir(ext_dir: Path) -> None:
     if not readme_path.is_file():
         raise FileNotFoundError(f"missing {readme_path}")
     ui = json.loads(ui_path.read_text(encoding="utf-8"))
-    section = build_section(ui)
+    pack = load_en_pack(ext_dir)
+    section = build_section(ui, pack)
     upsert_readme(readme_path, section)
     print(f"updated {readme_path}")
 
